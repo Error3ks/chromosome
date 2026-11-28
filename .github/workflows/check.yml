@@ -1,0 +1,26 @@
+name: Check Windows scripts
+
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell scripts and check Codex status
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem -Recurse -Filter '*.ps1' | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw ($errors -join [Environment]::NewLine) }
+          }
+          Get-Content integrations/hooks.example.json -Raw | ConvertFrom-Json | Out-Null
+          $env:LOCALAPPDATA = $env:RUNNER_TEMP
+          $marker = Join-Path $env:LOCALAPPDATA 'LumaDesktop/codex-turns/demo.active'
+          & ./integrations/CodexStatus.ps1 -State Start -Demo
+          if (-not (Test-Path $marker)) { throw 'Codex status did not start.' }
+          & ./integrations/CodexStatus.ps1 -State Stop -Demo
+          if (Test-Path $marker) { throw 'Codex status did not stop.' }
